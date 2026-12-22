@@ -56,22 +56,39 @@ class TestConcurrencyGuard(unittest.TestCase):
 
 class TestEndOfListGuard(unittest.TestCase):
     def test_workflow_has_end_of_list_guard(self):
-        """A step must stop the job cleanly when country resolves to empty."""
+        """Post-resolve steps must be gated on a non-empty resolved country.
+
+        A bare `exit 0` in a run: block only ends THAT step, so the guard must be
+        expressed as a step-level `if:` on the resolve step's country output.
+        When country is empty the agent/advance steps are skipped and the job
+        ends successfully with no publish.
+        """
         text = _load()
-        # The guard must reference a country check
-        # We look for the idiomatic pattern: checking that country is empty
-        # and stopping (conclusion: either 'country' var + exit/stop language)
-        country_check = (
-            "country" in text
-            and (
-                "empty" in text
-                or "== ''" in text
-                or '== ""' in text
-                or "[ -z" in text
-                or "exit 0" in text
-            )
+        self.assertIn("steps.resolve.outputs.country != ''", text,
+                      "Post-resolve steps must be gated with `if: steps.resolve.outputs.country != ''`")
+        # The guard must gate BOTH the agent run and the pointer advance.
+        self.assertGreaterEqual(
+            text.count("steps.resolve.outputs.country != ''"), 2,
+            "Both the agent-run step and the advance step must be gated on country != ''",
         )
-        self.assertTrue(country_check, "Workflow must have an end-of-list guard that stops when country is empty")
+
+
+class TestOverrideDoesNotBypassGuard(unittest.TestCase):
+    def test_override_week_resolved_through_resolver(self):
+        """A manual week override must be resolved through weekly_pointer.py, not a blind
+        sentinel, so an out-of-range override yields an empty country and clean-stops."""
+        text = _load()
+        self.assertNotIn('COUNTRY="override"', text, "Override must not set a blind sentinel country")
+        self.assertIn("WEEK_OVERRIDE", text)
+        self.assertIn("--pointer", text)
+
+
+class TestAdvanceNotOnOverride(unittest.TestCase):
+    def test_advance_skipped_on_manual_week_override(self):
+        """The cadence pointer must not advance when a manual week override was supplied."""
+        text = _load()
+        self.assertIn("github.event.inputs.week == ''", text,
+                      "Advance step must be gated on the week input being empty (pointer-driven run)")
 
 
 if __name__ == "__main__":

@@ -46,26 +46,31 @@ jobs:
 
       - name: Resolve week and country
         id: resolve
+        env:
+          WEEK_OVERRIDE: ${{ github.event.inputs.week }}
         run: |
-          if [ -n "${{ github.event.inputs.week }}" ]; then
-            WEEK="${{ github.event.inputs.week }}"
-            # When week is manually overridden, country check is skipped (run unconditionally)
-            COUNTRY="override"
+          if [ -n "$WEEK_OVERRIDE" ]; then
+            # Resolve the override week through the SAME resolver so an out-of-range
+            # override yields an empty country and hits the same clean-stop path as
+            # an exhausted pointer (downstream steps are skipped, job succeeds).
+            printf '%s' "$WEEK_OVERRIDE" > "${RUNNER_TEMP:-/tmp}/override_week.txt"
+            OUTPUT=$(python scripts/weekly_pointer.py --pointer "${RUNNER_TEMP:-/tmp}/override_week.txt" current)
           else
             OUTPUT=$(python scripts/weekly_pointer.py current)
-            WEEK=$(echo "$OUTPUT" | grep '^week=' | cut -d= -f2)
-            COUNTRY=$(echo "$OUTPUT" | grep '^country=' | cut -d= -f2)
           fi
+          WEEK=$(echo "$OUTPUT" | grep '^week=' | cut -d= -f2)
+          COUNTRY=$(echo "$OUTPUT" | grep '^country=' | cut -d= -f2-)
           echo "week=$WEEK" >> "$GITHUB_OUTPUT"
           echo "country=$COUNTRY" >> "$GITHUB_OUTPUT"
+          if [ -z "$COUNTRY" ]; then
+            echo "::notice::Country list exhausted or week out of range (week=$WEEK). Downstream steps will be skipped; the job ends successfully with no publish."
+          fi
 
-      - name: End-of-list guard — stop if country is empty
-        if: steps.resolve.outputs.country == ''
-        run: |
-          echo "Country list exhausted (week=${{ steps.resolve.outputs.week }} is out of range). Nothing to publish."
-          exit 0
-
+      # End-of-list guard: when COUNTRY is empty (exhausted pointer OR out-of-range
+      # override), every post-resolve step below is skipped via `if: ... country != ''`,
+      # so the job ends successfully with no publish and no pointer advance.
       - name: Run weekly agent
+        if: steps.resolve.outputs.country != ''
         env:
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
@@ -77,9 +82,16 @@ jobs:
           MODE="${{ github.event.inputs.mode || 'publish' }}"
           bash scripts/run_weekly_agent.sh "${{ steps.resolve.outputs.week }}" "$MODE"
 
+      # Advance the cadence pointer ONLY when:
+      #   - the run used the pointer (no explicit week override — else re-runs would bump it),
+      #   - the mode is publish (scheduled runs are always publish),
+      #   - a real publish happened (marker outputs/*.published exists),
+      #   - a valid country was resolved.
       - name: Advance pointer after successful publish
         if: >
           (github.event.inputs.mode == 'publish' || github.event_name == 'schedule') &&
+          github.event.inputs.week == '' &&
+          steps.resolve.outputs.country != '' &&
           hashFiles('outputs/*.published') != ''
         run: |
           python scripts/weekly_pointer.py advance
