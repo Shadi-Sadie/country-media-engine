@@ -45,5 +45,11 @@ class TestRejectsUnknownMode(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
 
 
+class TestRejectsNonNumericWeek(unittest.TestCase):
+    def test_rejects_nonnumeric_week(self):
+        result = run_script("abc", "publish")
+        self.assertNotEqual(result.returncode, 0)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -15,6 +15,12 @@ fi
 WEEK_NUMBER="$1"
 MODE="$2"
 
+# Validate week number is a positive integer
+if ! [[ "$WEEK_NUMBER" =~ ^[0-9]+$ ]]; then
+    echo "Error: week_number must be a positive integer, got: '$WEEK_NUMBER'" >&2
+    usage
+fi
+
 # Validate mode
 if [ "$MODE" != "publish" ] && [ "$MODE" != "prepare" ]; then
     echo "Error: mode must be 'publish' or 'prepare', got: '$MODE'" >&2
@@ -31,14 +37,12 @@ fi
 # Build the agent prompt
 PROMPT="Read weekly_workflow.txt and execute the WEEK-BASED workflow for week number ${WEEK_NUMBER}. Perform the IMAGE REVIEW judgment loop described in weekly_workflow.txt. ${PUBLISH_INSTRUCTION}"
 
-# Build the full command
-CMD="claude -p \"${PROMPT}\" --permission-mode bypassPermissions"
-
-# DRY_RUN mode: print and exit without invoking claude
+# DRY_RUN mode: print a representative command line and exit without invoking claude
 if [ "${DRY_RUN:-}" = "1" ]; then
-    echo "$CMD"
+    echo "claude -p \"${PROMPT}\" --permission-mode bypassPermissions"
     exit 0
 fi
 
-# Real execution: invoke claude and propagate its exit code
-eval "$CMD"
+# Real execution: exec claude so the exit code is exactly the CLI's, and the
+# prompt is passed as a single properly-quoted argument.
+exec claude -p "$PROMPT" --permission-mode bypassPermissions
