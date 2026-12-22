@@ -90,6 +90,25 @@ class TestAdvanceNotOnOverride(unittest.TestCase):
         self.assertIn("github.event.inputs.week == ''", text,
                       "Advance step must be gated on the week input being empty (pointer-driven run)")
 
+    def test_advance_schedule_path_is_explicit(self):
+        """Scheduled runs must advance via an explicit event check, not null-coercion alone."""
+        text = _load()
+        self.assertIn("github.event_name == 'schedule' || github.event.inputs.week == ''", text,
+                      "No-override clause must make the schedule path explicit")
+
+
+class TestNoScriptInjection(unittest.TestCase):
+    def test_attacker_influenceable_week_routed_through_env(self):
+        """The week value (derived from the attacker-influenceable dispatch input) must be
+        passed to the shell via env, never interpolated with ${{ }} into the run: body."""
+        text = _load()
+        self.assertIn("WEEK: ${{ steps.resolve.outputs.week }}", text,
+                      "week must be bound to an env var, not inlined into the shell body")
+        self.assertIn('bash scripts/run_weekly_agent.sh "$WEEK"', text,
+                      "agent must be invoked with the shell var, not a ${{ }} expression")
+        self.assertNotIn('run_weekly_agent.sh "${{ steps.resolve.outputs.week }}"', text,
+                         "week must not be interpolated directly into the run: body")
+
 
 if __name__ == "__main__":
     unittest.main()
