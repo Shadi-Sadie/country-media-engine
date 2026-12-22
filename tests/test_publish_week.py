@@ -23,16 +23,20 @@ class TestMarkerPath(unittest.TestCase):
         self.assertEqual(result, Path("outputs/Chad.published"))
 
 
+COUNTRY = "Central African Republic"
+
+
 class TestSuccessfulPublish(unittest.TestCase):
     def test_successful_publish_writes_marker_and_exits_0(self):
         with tempfile.TemporaryDirectory() as tmp:
             out_dir = Path(tmp)
             with patch("scripts.publish_week._publish_from_outputs", return_value=True) as mock_pub:
-                exit_code = run(WEEK_IN_RANGE, no_audio=False, out_dir=out_dir)
+                exit_code = run(WEEK_IN_RANGE, no_audio=True, out_dir=out_dir)
             self.assertEqual(exit_code, 0)
-            country = "Central African Republic"
-            marker = publish_marker_path(out_dir, country)
+            marker = publish_marker_path(out_dir, COUNTRY)
             self.assertTrue(marker.exists(), f"Marker file should exist at {marker}")
+            # Guard against silent signature drift: verify the publish call args.
+            mock_pub.assert_called_once_with(COUNTRY, WEEK_IN_RANGE, skip_audio=True)
 
 
 class TestFailedPublish(unittest.TestCase):
@@ -42,9 +46,26 @@ class TestFailedPublish(unittest.TestCase):
             with patch("scripts.publish_week._publish_from_outputs", return_value=False) as mock_pub:
                 exit_code = run(WEEK_IN_RANGE, no_audio=False, out_dir=out_dir)
             self.assertEqual(exit_code, 1)
-            country = "Central African Republic"
-            marker = publish_marker_path(out_dir, country)
+            marker = publish_marker_path(out_dir, COUNTRY)
             self.assertFalse(marker.exists(), f"Marker file should NOT exist at {marker}")
+            mock_pub.assert_called_once_with(COUNTRY, WEEK_IN_RANGE, skip_audio=False)
+
+
+class TestStaleMarkerRemovedOnFailure(unittest.TestCase):
+    def test_failed_publish_removes_preexisting_marker(self):
+        """A prior success must not survive a new failure."""
+        with tempfile.TemporaryDirectory() as tmp:
+            out_dir = Path(tmp)
+            marker = publish_marker_path(out_dir, COUNTRY)
+            marker.write_text("ok\n")  # pre-existing marker from a prior success
+            self.assertTrue(marker.exists())
+            with patch("scripts.publish_week._publish_from_outputs", return_value=False):
+                exit_code = run(WEEK_IN_RANGE, no_audio=False, out_dir=out_dir)
+            self.assertEqual(exit_code, 1)
+            self.assertFalse(
+                marker.exists(),
+                "Stale marker from a prior success must be removed when the new publish fails",
+            )
 
 
 if __name__ == "__main__":

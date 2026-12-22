@@ -41,6 +41,11 @@ def run(week_number: int, no_audio: bool = False, out_dir: Path | None = None) -
     if out_dir is None:
         out_dir = ROOT / "outputs"
 
+    # Ensure the output dir exists BEFORE publishing so the success path only
+    # needs to write the marker. Otherwise a mkdir failure after a real publish
+    # would report failure for content that actually went out.
+    out_dir.mkdir(parents=True, exist_ok=True)
+
     marker = publish_marker_path(out_dir, country)
 
     # Delete any stale marker from a previous run
@@ -50,7 +55,6 @@ def run(week_number: int, no_audio: bool = False, out_dir: Path | None = None) -
     success = _publish_from_outputs(country, week_number, skip_audio=no_audio)
 
     if success:
-        out_dir.mkdir(parents=True, exist_ok=True)
         marker.write_text("ok\n")
         return 0
 
