@@ -128,3 +128,44 @@ If everything is already prepared and you only want to publish again:
 ```bash
 python main_manual.py Armenia --publish-only
 ```
+
+---
+
+## Automated weekly run
+
+The workflow at `.github/workflows/weekly.yml` fires every **Friday at 09:00 UTC** and can also be triggered manually via `workflow_dispatch`.
+
+### Required GitHub Secrets
+
+Add the following four secrets in your repository's **Settings → Secrets and variables → Actions**:
+
+| Secret name | How to obtain |
+|---|---|
+| `CLAUDE_CODE_OAUTH_TOKEN` | Run `claude setup-token` in a terminal where you are signed in to Claude (requires a **Claude Pro** plan). Copy the token it prints. |
+| `TELEGRAM_BOT_TOKEN` | Create a bot with [@BotFather](https://t.me/BotFather) and copy the token. |
+| `TELEGRAM_CHAT_ID` | The numeric ID of the channel or group where posts are published. |
+| `ELEVEN_LAB_API_KEY` | Your [ElevenLabs](https://elevenlabs.io) API key (required for audio narration). |
+
+Optional secrets (default to ElevenLabs account defaults if omitted):
+
+- `ELEVENLABS_VOICE_ID` — override the default voice.
+- `ELEVENLABS_MODEL_ID` — override the default model.
+
+### How the week pointer works
+
+`data/next_week.txt` contains a single integer (initially `33`) that maps to a country in the UN alphabetical list. After every successful publish the job increments the file by 1 and commits it back to `main` as `github-actions[bot]`. When the number exceeds the last country entry the job stops cleanly without error.
+
+To reset or fast-forward the counter, edit `data/next_week.txt` directly and commit.
+
+### Safe first run (prepare mode)
+
+Before going live, trigger a dry run to verify the agent produces correct output without publishing to Telegram:
+
+1. Go to **Actions → Weekly country publish → Run workflow**.
+2. Set **mode** to `prepare` (leave **week** blank to use the pointer).
+3. Inspect the generated files in the workflow log and any uploaded artifacts.
+4. If everything looks right, run again with **mode** = `publish`.
+
+### Headless token note
+
+The `CLAUDE_CODE_OAUTH_TOKEN` requires a Claude Pro subscription. Run `claude setup-token` on any machine where you are signed in to Claude — it will print a token you can paste into the GitHub Secret. If the Pro-plan headless token is not available (e.g. team seats or API-only access), the fallback is to run `scripts/run_weekly_agent.sh` from a VPS or systemd timer with a full Claude Code session instead of the GitHub Actions workflow.
